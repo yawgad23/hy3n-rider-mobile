@@ -72,7 +72,7 @@ describe('heading-up camera change preserves the working Rider motion and presen
     expect(current(file)).toBe(baseline(file, RELEASE_BASE));
   });
 
-  it('preserves artwork, GPS, backend, ETA/fare, SDK and packages except the authorised 1.0.7 release identity', () => {
+  it('preserves artwork, GPS, backend, ETA/fare, SDK and packages except the authorised release identity', () => {
     const protectedFiles = execFileSync('git', ['ls-tree', '-r', '--name-only', RELEASE_BASE], { encoding: 'utf8' })
       .trim().split('\n').filter((file) =>
         /^(assets\/|server\/|backend\/|android\/|ios\/)/.test(file)
@@ -82,9 +82,9 @@ describe('heading-up camera change preserves the working Rider motion and presen
     for (const file of protectedFiles) {
       if (file === 'app.config.ts') {
         const expected = baseline(file, RELEASE_BASE)
-          .replace('version: "1.0.6"', 'version: "1.0.7"')
+          .replace('version: "1.0.6"', RELEASE_BASE === IOS_BASE ? 'version: "1.0.8"' : 'version: "1.0.7"')
           .replace(RELEASE_BASE === IOS_BASE ? 'buildNumber: "139"' : 'versionCode: 58028',
-            RELEASE_BASE === IOS_BASE ? 'buildNumber: "140"' : 'versionCode: 58029');
+            RELEASE_BASE === IOS_BASE ? 'buildNumber: "141"' : 'versionCode: 58029');
         expect(current(file), 'only the approved release version and platform counter may differ').toBe(expected);
         continue;
       }

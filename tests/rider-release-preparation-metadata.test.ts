@@ -10,7 +10,8 @@ const isIosSource = spawnSync('git', ['merge-base', '--is-ancestor', 'a3966ca', 
 const cameraBase = isIosSource ? '54243ecec0531a056f2554818730322d09f652e4' : '9509ff40f39124f5c00a62c0315f95e49a27ec8a';
 const preparedRelease = isIosSource ? '30f03af8fc717bc2ebe08d6751606007a5e2fff3' : '50846d6356e7a52323b203bf17b0cff2bf87e0c9';
 const source = (file: string) => readFileSync(path.resolve(root, file), 'utf8');
-const historical = (file: string) => execFileSync('git', ['show', `${cameraBase}:${file}`], { cwd: root, encoding: 'utf8' });
+const atCommit = (commit: string, file: string) => execFileSync('git', ['show', `${commit}:${file}`], { cwd: root, encoding: 'utf8' });
+const historical = (file: string) => atCommit(cameraBase, file);
 
 function config(text: string, platform?: string) {
   const code = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -23,11 +24,11 @@ function config(text: string, platform?: string) {
   return JSON.parse(JSON.stringify(exports.default));
 }
 
-describe('prepared Rider 1.0.7 release identity', () => {
+describe('prepared Rider release identity and historical preparation boundary', () => {
   it.each(['ios', 'android', 'web', undefined])('changes only the approved version and source-platform counter with runtime platform %s', (platform) => {
     const expected = config(historical('app.config.ts'), platform);
-    expected.version = '1.0.7';
-    if (isIosSource) expected.ios.buildNumber = '140';
+    expected.version = isIosSource ? '1.0.8' : '1.0.7';
+    if (isIosSource) expected.ios.buildNumber = '141';
     else expected.android.versionCode = 58029;
     const actual = config(source('app.config.ts'), platform);
     expect(actual).toEqual(expected);
@@ -46,15 +47,27 @@ describe('prepared Rider 1.0.7 release identity', () => {
     const nativeGate = 'scripts/check-rider-ios-sdk27-native.mjs';
     const allowed = new Set(['app.config.ts', 'tests/rider-heading-camera-preservation.test.ts', 'tests/rider-release-preparation-metadata.test.ts', ...(isIosSource ? [nativeGate] : [])]);
     // This exact historical release remains metadata-only. Later authorized
-    // functional fixes have their own scope test; they are not preparation work.
+    // functional fixes and the 1.0.8/141 release have separate scope assertions.
     const changed = execFileSync('git', ['diff', '--name-only', cameraBase, preparedRelease, '--'], { cwd: root, encoding: 'utf8' });
-    for (const file of changed.split('\n').filter(Boolean)) expect(allowed.has(file), `unauthorised release preparation change: ${file}`).toBe(true);
+    expect(changed.split('\n').filter(Boolean).sort()).toEqual([...allowed].sort());
+    const preparedConfig = historical('app.config.ts')
+      .replace('version: "1.0.6"', 'version: "1.0.7"')
+      .replace(isIosSource ? 'buildNumber: "139"' : 'versionCode: 58028', isIosSource ? 'buildNumber: "140"' : 'versionCode: 58029');
+    expect(atCommit(preparedRelease, 'app.config.ts')).toBe(preparedConfig);
     expect(source('eas.json')).toBe(historical('eas.json'));
     expect(source('package.json')).toBe(historical('package.json'));
     expect(source('pnpm-lock.yaml')).toBe(historical('pnpm-lock.yaml'));
     if (isIosSource) {
       expect(JSON.parse(source('eas.json')).build.production.ios.image).toBe('macos-tahoe-26.6-xcode-27.0');
-      expect(source(nativeGate)).toBe(historical(nativeGate).replaceAll("'1.0.6'", "'1.0.7'").replaceAll("'139'", "'140'").replace('identity 1.0.6/139', 'identity 1.0.7/140'));
+      const preparedNativeGate = historical(nativeGate)
+        .replace("CFBundleShortVersionString === '1.0.6'", "CFBundleShortVersionString === '1.0.7'")
+        .replace("CFBundleVersion === '139'", "CFBundleVersion === '140'")
+        .replace('identity 1.0.6/139', 'identity 1.0.7/140');
+      expect(atCommit(preparedRelease, nativeGate)).toBe(preparedNativeGate);
+      expect(source(nativeGate)).toBe(preparedNativeGate
+        .replace("CFBundleShortVersionString === '1.0.7'", "CFBundleShortVersionString === '1.0.8'")
+        .replace("CFBundleVersion === '140'", "CFBundleVersion === '141'")
+        .replace('identity 1.0.7/140', 'identity 1.0.8/141'));
     }
   });
 });
