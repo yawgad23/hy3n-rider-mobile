@@ -60,6 +60,12 @@ function run(project: string) {
     cwd: project, encoding: 'utf8', timeout: 10_000,
   });
 }
+function verify(project: string) {
+  return spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { verifyAppleAuthenticationPatch } from './scripts/patch-apple-authentication.mjs';
+    await verifyAppleAuthenticationPatch(process.cwd());
+  `], { cwd: project, encoding: 'utf8', timeout: 10_000 });
+}
 
 afterEach(() => {
   for (const directory of temporaryRoots.splice(0)) fs.rmSync(directory, { recursive: true, force: true });
@@ -226,6 +232,45 @@ describe('SDK57 Apple authentication native safety backport (offline source fixt
     expect(result.stderr).toContain('Shared dependencies must not be patched');
     expect(sources(project)).toEqual(before);
     expect(sources(external)).toEqual(originals);
+  });
+
+  it('read-only verification accepts only the exact fully patched sources and leaves bytes/mtimes unchanged', () => {
+    const project = fixture();
+    expect(run(project).status).toBe(0);
+    const before = sources(project);
+    const mtimes = names.map(name => fs.statSync(sourcePath(project, name)).mtimeMs);
+    expect(verify(project).status).toBe(0);
+    expect(sources(project)).toEqual(before);
+    expect(names.map(name => fs.statSync(sourcePath(project, name)).mtimeMs)).toEqual(mtimes);
+  });
+
+  it('read-only verification fails unpatched sources without silently applying a patch', () => {
+    const project = fixture();
+    const result = verify(project);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('verification does not apply patches');
+    expect(sources(project)).toEqual(originals);
+  });
+
+  it('read-only verification rejects drifted patched sources even when the safety markers remain', () => {
+    const project = fixture();
+    expect(run(project).status).toBe(0);
+    fs.appendFileSync(sourcePath(project, names[2]), '// unexpected local drift\n');
+    const before = sources(project);
+    expect(verify(project).status).toBe(1);
+    expect(sources(project)).toEqual(before);
+  });
+
+  it('read-only verification safely inspects an external dependency overlay without changing it', () => {
+    const project = fixture();
+    const external = fixture();
+    expect(run(external).status).toBe(0);
+    fs.rmSync(path.join(project, 'node_modules'), { recursive: true });
+    fs.symlinkSync(path.join(external, 'node_modules'), path.join(project, 'node_modules'), 'dir');
+    const before = sources(external);
+    expect(verify(project).status).toBe(0);
+    expect(sources(external)).toEqual(before);
+    expect(run(project).status).toBe(1);
   });
 
   it('fails closed for a missing required package', () => {

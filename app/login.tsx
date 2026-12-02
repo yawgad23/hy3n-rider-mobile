@@ -42,6 +42,8 @@ export default function LoginScreen() {
   const [emailLoading, setEmailLoading] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [appleLoading, setAppleLoading] = useState(false);
+  // A ref closes the same-render double-tap window before disabled re-renders.
+  const appleSignInPendingRef = useRef(false);
 
   // ── Phone OTP ──────────────────────────────────────────────────────────────
   const handleSendOTP = async () => {
@@ -341,6 +343,8 @@ export default function LoginScreen() {
           <TouchableOpacity
             style={[styles.appleBtn, appleLoading && styles.btnDisabled]}
             onPress={async () => {
+              if (appleSignInPendingRef.current) return;
+              appleSignInPendingRef.current = true;
               setAppleLoading(true);
               try {
                 await signInWithApple();
@@ -350,6 +354,7 @@ export default function LoginScreen() {
                   Alert.alert('Apple Sign-In', err?.message || 'Apple Sign-In failed. Please try again.');
                 }
               } finally {
+                appleSignInPendingRef.current = false;
                 setAppleLoading(false);
               }
             }}

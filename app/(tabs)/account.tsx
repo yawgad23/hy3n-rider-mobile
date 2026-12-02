@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -12,6 +12,8 @@ import {
   Platform,
   Clipboard,
   Image,
+  Linking,
+  BackHandler,
 } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
@@ -23,8 +25,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useThemeContext } from '@/lib/theme-provider';
 import { useColors } from '@/hooks/use-colors';
 import { riderProfileCompletionMessage, riderProfileIsComplete } from '@/lib/rider-profile-completeness';
-import * as ImagePicker from 'expo-image-picker';
-import { firebaseStorage, auth } from '@/lib/firebase';
+import { useRiderProfilePhoto } from '@/hooks/use-rider-profile-photo';
 
 const GOLD = "#D4AF37";
 const GREEN = "#006B3F";
@@ -96,7 +97,23 @@ export default function AccountScreen() {
   const [editPhone, setEditPhone] = useState(phone);
   const [editEmail, setEditEmail] = useState(email);
   const [profilePhoto, setProfilePhoto] = useState(riderProfile?.profile_picture || '');
-  const [photoLoading, setPhotoLoading] = useState(false);
+  const profileSaveBusy = useRef(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const { photoLoading, photoMessage, photoSettingsRequired, changePhoto, isPhotoBusy } = useRiderProfilePhoto({
+    user, riderProfile, updateProfile, onSaved: setProfilePhoto,
+  });
+  const handleChangePhoto = () => {
+    if (!profileSaveBusy.current) return changePhoto();
+  };
+
+  useEffect(() => {
+    if (!showEditProfile || Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isPhotoBusy() && !profileSaveBusy.current) setShowEditProfile(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [showEditProfile, isPhotoBusy]);
 
   useEffect(() => {
     if (riderProfile) {
@@ -105,6 +122,7 @@ export default function AccountScreen() {
       setEmail(riderProfile.email || user?.email || '');
       setProfilePhoto(riderProfile.profile_picture || '');
     }
+    else setProfilePhoto('');
   }, [riderProfile]);
 
   const [showSavedPlaces, setShowSavedPlaces] = useState(false);
@@ -190,10 +208,13 @@ export default function AccountScreen() {
   const progressToNext = nextTier ? (userPoints - currentTier.minPoints) / (nextTier.minPoints - currentTier.minPoints) : 1;
 
   const handleSaveProfile = async () => {
+    if (isPhotoBusy() || profileSaveBusy.current) return;
     if (!riderProfileIsComplete({ full_name: editName, email: editEmail, phone: editPhone })) {
       Alert.alert('Profile details required', riderProfileCompletionMessage());
       return;
     }
+    profileSaveBusy.current = true;
+    setProfileSaving(true);
     try {
       await updateProfile({ full_name: editName, phone: editPhone, email: editEmail });
       setName(editName.trim());
@@ -203,37 +224,9 @@ export default function AccountScreen() {
       Alert.alert('Saved', 'Profile updated successfully');
     } catch (err: any) {
       Alert.alert('Profile not saved', err?.message || 'Failed to save profile');
-    }
-  };
-
-  const handleChangePhoto = async () => {
-    if (photoLoading) return;
-    try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Photo permission required', 'Allow HY3N to access your photos in Settings to choose a profile photo.');
-        return;
-      }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.85,
-      });
-      if (result.canceled || !result.assets?.[0]?.uri) return;
-      const currentUser = auth.currentUser;
-      if (!currentUser) throw new Error('Please sign in again before changing your photo.');
-      setPhotoLoading(true);
-      const response = await fetch(result.assets[0].uri);
-      const blob = await response.blob();
-      const url = await firebaseStorage.uploadFile(blob, `rider_profiles/${currentUser.uid}/profile.jpg`);
-      await updateProfile({ profile_picture: url });
-      setProfilePhoto(url);
-      Alert.alert('Photo updated', 'Your profile photo was updated successfully.');
-    } catch (error: any) {
-      Alert.alert('Photo not updated', error?.message || 'We could not update your profile photo. Please try again.');
     } finally {
-      setPhotoLoading(false);
+      profileSaveBusy.current = false;
+      setProfileSaving(false);
     }
   };
 
@@ -317,7 +310,7 @@ export default function AccountScreen() {
 
   return (
     <ScreenContainer style={{ backgroundColor: BG }}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
+      <ScrollView accessibilityElementsHidden={showEditProfile} importantForAccessibility={showEditProfile ? 'no-hide-descendants' : 'auto'} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
         <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12 }}>
           <Text style={{ color: TEXT, fontWeight: "bold", fontSize: 22 }}>Account</Text>
         </View>
@@ -325,8 +318,8 @@ export default function AccountScreen() {
         {/* Profile Card */}
         <View style={{ marginHorizontal: 16, marginBottom: 16, backgroundColor: CARD, borderRadius: 20, padding: 16, borderWidth: 0.5, borderColor: BORDER }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-            <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: `${GOLD}33`, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: GOLD }}>
-              <Text style={{ color: GOLD, fontWeight: "bold", fontSize: 22 }}>{name.charAt(0)}</Text>
+            <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: `${GOLD}33`, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: GOLD, overflow: 'hidden' }}>
+              {profilePhoto ? <Image source={{ uri: profilePhoto }} style={{ width: 60, height: 60 }} /> : <Text style={{ color: GOLD, fontWeight: "bold", fontSize: 22 }}>{name.charAt(0)}</Text>}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: TEXT, fontWeight: "bold", fontSize: 17 }}>{name}</Text>
@@ -340,6 +333,7 @@ export default function AccountScreen() {
             </View>
             <TouchableOpacity
               onPress={() => { setEditName(name); setEditPhone(phone); setEditEmail(email); setShowEditProfile(true); }}
+              accessibilityLabel="Edit profile"
               style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: SURFACE, alignItems: "center", justifyContent: "center", borderWidth: 0.5, borderColor: BORDER }}
             >
               <MaterialIcons name="edit" size={16} color={GOLD} />
@@ -457,11 +451,11 @@ export default function AccountScreen() {
         <Text style={{ color: MUTED, fontSize: 11, textAlign: "center", marginBottom: 8 }}>HY3N Rider v1.0.0 \u2022 Made in Ghana</Text>
       </ScrollView>
 
-      {/* Edit Profile Modal */}
-      <Modal visible={showEditProfile} animationType="slide" presentationStyle="pageSheet">
+      {/* In-tree editor: only the image picker presents a native controller. Drafts stay mounted. */}
+      {showEditProfile && <View testID="edit-profile-overlay" accessibilityViewIsModal style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: BG }}>
         <View style={{ flex: 1, backgroundColor: BG }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderBottomWidth: 0.5, borderBottomColor: BORDER }}>
-            <TouchableOpacity onPress={() => setShowEditProfile(false)} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: CARD, alignItems: "center", justifyContent: "center" }}>
+            <TouchableOpacity accessibilityLabel="Close edit profile" disabled={photoLoading || profileSaving} onPress={() => { if (!isPhotoBusy() && !profileSaveBusy.current) setShowEditProfile(false); }} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: CARD, alignItems: "center", justifyContent: "center" }}>
               <MaterialIcons name="close" size={20} color={TEXT} />
             </TouchableOpacity>
             <Text style={{ color: TEXT, fontWeight: "bold", fontSize: 18, flex: 1 }}>Edit Profile</Text>
@@ -471,9 +465,11 @@ export default function AccountScreen() {
               <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: `${GOLD}33`, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: GOLD, marginBottom: 8, overflow: 'hidden' }}>
                 {profilePhoto ? <Image source={{ uri: profilePhoto }} style={{ width: 80, height: 80 }} /> : <Text style={{ color: GOLD, fontWeight: "bold", fontSize: 30 }}>{editName.charAt(0)}</Text>}
               </View>
-              <TouchableOpacity onPress={handleChangePhoto} disabled={photoLoading} accessibilityRole="button" accessibilityLabel="Change profile photo">
-                <Text style={{ color: GOLD, fontSize: 13, fontWeight: "600" }}>{photoLoading ? 'Uploading…' : 'Change Photo'}</Text>
+              <TouchableOpacity onPress={handleChangePhoto} disabled={photoLoading || profileSaving} accessibilityState={{ disabled: photoLoading || profileSaving, busy: photoLoading }} accessibilityRole="button" accessibilityLabel="Change profile photo" style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }}>
+                <Text style={{ color: GOLD, fontSize: 13, fontWeight: "600" }}>{photoLoading ? 'Updating photo…' : 'Change Photo'}</Text>
               </TouchableOpacity>
+              {!!photoMessage && <Text testID="profile-photo-message" accessibilityLiveRegion="polite" style={{ color: MUTED, fontSize: 13, textAlign: 'center' }}>{photoMessage}</Text>}
+              {photoSettingsRequired && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open photo settings" onPress={() => { void Linking.openSettings().catch(() => Alert.alert('Settings unavailable', 'Open Settings and allow HY3N photo access.')); }} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: GOLD }}>Open Settings</Text></TouchableOpacity>}
             </View>
             {[
               { label: "Full Name", value: editName, onChange: setEditName, icon: "person", keyboard: "default" as const },
@@ -487,18 +483,20 @@ export default function AccountScreen() {
                   <TextInput
                     value={field.value}
                     onChangeText={field.onChange}
+                    editable={!profileSaving}
+                    accessibilityLabel={field.label}
                     keyboardType={field.keyboard}
                     style={{ flex: 1, color: TEXT, fontSize: 14, paddingVertical: 14 }}
                   />
                 </View>
               </View>
             ))}
-            <TouchableOpacity onPress={handleSaveProfile} style={{ backgroundColor: GREEN, borderRadius: 14, paddingVertical: 15, alignItems: "center", marginTop: 8 }}>
-              <Text style={{ color: "#fff", fontWeight: "bold", fontSize: 15 }}>Save Changes</Text>
+            <TouchableOpacity accessibilityLabel="Save profile changes" disabled={photoLoading || profileSaving} onPress={handleSaveProfile} style={{ backgroundColor: GREEN, borderRadius: 14, paddingVertical: 15, alignItems: "center", marginTop: 8 }}>
+              <Text style={{ color: "#fff", fontWeight: "bold", fontSize: 15 }}>{profileSaving ? 'Saving…' : 'Save Changes'}</Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
-      </Modal>
+      </View>}
 
       {/* Saved Places Modal */}
       <Modal visible={showSavedPlaces} animationType="slide" presentationStyle="pageSheet">

@@ -135,6 +135,33 @@ describe('native Apple sign-in execution', () => {
     expect(dependencies.updateDisplayName).not.toHaveBeenCalled();
   });
 
+  it('keeps an authenticated Firebase session successful when optional name enrichment fails', async () => {
+    const { dependencies, user } = setup();
+    dependencies.updateDisplayName.mockRejectedValue(new Error('profile network failure'));
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(signInWithNativeApple(dependencies)).resolves.toBe(user);
+      expect(dependencies.exchangeIdentityToken).toHaveBeenCalledTimes(1);
+      expect(dependencies.updateDisplayName).toHaveBeenCalledWith(user, 'Nana Yaw');
+      expect(user.displayName).toBeNull();
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('required Rider profile'));
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it.each(['ERR_WINDOW_UNAVAILABLE', 'ERR_REQUEST_FAILED', 'ERR_REQUEST_NOT_INTERACTIVE'])
+  ('propagates native %s without Firebase exchange, then allows a fresh retry', async (code) => {
+    const { dependencies, AppleAuthentication, result, Crypto, user } = setup();
+    const failure = Object.assign(new Error('native authorization failed'), { code });
+    AppleAuthentication.signInAsync.mockRejectedValueOnce(failure).mockResolvedValueOnce(result);
+    Crypto.randomUUID.mockReturnValueOnce('failed-attempt').mockReturnValueOnce('retry-attempt');
+    await expect(signInWithNativeApple(dependencies)).rejects.toBe(failure);
+    expect(dependencies.exchangeIdentityToken).not.toHaveBeenCalled();
+    await expect(signInWithNativeApple(dependencies)).resolves.toBe(user);
+    expect(dependencies.exchangeIdentityToken).toHaveBeenCalledWith('apple-identity-token', 'retry-attempt');
+  });
+
   it('does not fabricate an empty Apple name; mandatory account completion remains necessary', async () => {
     const { dependencies, AppleAuthentication, result } = setup();
     AppleAuthentication.signInAsync.mockResolvedValue({ ...result, fullName: { givenName: null, familyName: null } });

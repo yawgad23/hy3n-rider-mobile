@@ -151,6 +151,24 @@ async function auditedPackage(projectRoot, name, expectedVersion, writable = fal
   return packageRoot;
 }
 
+// Read-only preflight may inspect a linked dependency overlay. It never prepares
+// or writes sources, and accepts only our complete byte-for-byte audited patch.
+export async function verifyAppleAuthenticationPatch(projectRoot = root) {
+  projectRoot = await realpath(projectRoot);
+  const packageRoot = await auditedPackage(projectRoot, "expo-apple-authentication", "57.0.2");
+  await auditedPackage(projectRoot, "expo", "57.0.34");
+  await auditedPackage(projectRoot, "expo-modules-core", "57.0.26");
+  for (const patch of patches) {
+    const path = await realpath(join(packageRoot, "ios", patch.file));
+    assertWithin(packageRoot, path, patch.file);
+    const source = await readFile(path, "utf8");
+    if (prepare(source, patch) !== source) {
+      throw new Error(`The audited native patch is missing from ${patch.file}; verification does not apply patches.`);
+    }
+  }
+  return true;
+}
+
 export async function patchAppleAuthentication(projectRoot = root) {
   projectRoot = await realpath(projectRoot);
   const packageRoot = await auditedPackage(projectRoot, "expo-apple-authentication", "57.0.2", true);

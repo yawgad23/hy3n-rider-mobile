@@ -83,7 +83,17 @@ export async function signInWithNativeApple<TUser extends AppleUser>(
       .filter(Boolean)
       .join(' ')
       .trim();
-    if (displayName) await dependencies.updateDisplayName(user, displayName);
+    if (displayName) {
+      try {
+        await dependencies.updateDisplayName(user, displayName);
+      } catch {
+        // Firebase has already authenticated this user. Name enrichment is not
+        // authentication: a network/profile-write failure must not report a
+        // failed login while the auth observer restores an authenticated session.
+        // The server-owned mandatory profile screen still requires a full name.
+        console.warn('[Apple Sign-In] Display name could not be saved; complete the required Rider profile.');
+      }
+    }
   }
   // Returning Apple users may receive no name/email; their existing Firebase
   // identity and server-owned profile must not be replaced or recreated.

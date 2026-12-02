@@ -30,18 +30,21 @@ describe('Apple review rejection fixes', () => {
 
 describe('Profile photo rejection fixes', () => {
   it('wires Change Photo to the picker and handles denied and cancelled selection', () => {
+    const hook = readFileSync(path.join(root, 'hooks/use-rider-profile-photo.ts'), 'utf8');
+    const workflow = readFileSync(path.join(root, 'lib/rider-profile-photo.ts'), 'utf8');
     expect(account).toContain('onPress={handleChangePhoto}');
-    expect(account).toContain('requestMediaLibraryPermissionsAsync');
-    expect(account).toContain("if (!permission.granted)");
-    expect(account).toContain('launchImageLibraryAsync');
-    expect(account).toContain('if (result.canceled || !result.assets?.[0]?.uri) return;');
+    expect(hook).toContain('requestMediaLibraryPermissionsAsync');
+    expect(workflow).toContain('if (!permission.granted)');
+    expect(hook).toContain('launchImageLibraryAsync');
+    expect(workflow).toContain("if (result.canceled) return { status: 'cancelled' };");
   });
 
   it('previews, uploads, and persists the selected profile photo', () => {
+    const hook = readFileSync(path.join(root, 'hooks/use-rider-profile-photo.ts'), 'utf8');
     expect(account).toContain('source={{ uri: profilePhoto }}');
-    expect(account).toContain('firebaseStorage.uploadFile');
-    expect(account).toContain('await updateProfile({ profile_picture: url });');
-    expect(account).toContain("setPhotoLoading(false)");
+    expect(hook).toContain('firebaseStorage.uploadFile');
+    expect(hook).toContain('latest.current.updateProfile({ profile_picture: url })');
+    expect(hook).toContain('setPhotoLoading(busy)');
   });
 
   it('declares iOS photo permission and Apple entitlement in generated and native config', () => {

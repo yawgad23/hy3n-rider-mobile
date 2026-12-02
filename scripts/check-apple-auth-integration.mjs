@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { verifyAppleAuthenticationPatch } from './patch-apple-authentication.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(join(root, 'package.json'));
@@ -40,5 +41,6 @@ assert(module.modules?.some((item) => (typeof item === 'string' ? item : item.cl
   && module.swiftModuleNames?.includes('ExpoAppleAuthentication')
   && module.pods?.some((pod) => pod.podName === 'ExpoAppleAuthentication'),
   'The Apple Swift module and CocoaPod are not discoverable for iOS.');
-console.log(`[Apple native preflight] SDK-compatible Apple ${apple.version}, capability and source autolinking verified.`);
+await verifyAppleAuthenticationPatch(root);
+console.log(`[Apple native preflight] SDK-compatible Apple ${apple.version}, capability, source autolinking and exact audited native patch verified (read-only).`);
 console.log('[Apple native preflight] This is not binary/device verification. Check the generated provider, signed entitlements and physical iPhone/iPad authentication before review.');

@@ -37,7 +37,18 @@ export default function TabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { user, riderProfile, loading, signingOut } = useAuth();
-  const [onboardingChecked, setOnboardingChecked] = useState(false);
+  const profileId = riderProfile?.id;
+  const profileEligible = !!user?.uid
+    // AuthProvider also supports legacy documents found by verified user_id.
+    // Their document ID need not equal the UID; ownership still must match.
+    && typeof profileId === 'string' && profileId.length > 0
+    && riderProfile?.user_id === user.uid
+    && riderProfileIsComplete(riderProfile);
+  const [checkedSession, setCheckedSession] = useState<{ user: typeof user; profileId: typeof profileId } | null>(null);
+  // Approval belongs to this session/profile, never to a previous Rider. Compare
+  // during render so a changed identity cannot flash tabs before effects run.
+  const onboardingChecked = !!checkedSession
+    && checkedSession.user === user && checkedSession.profileId === profileId;
   const [activeRideCount, setActiveRideCount] = useState(0);
 
   useEffect(() => {
@@ -58,9 +69,9 @@ export default function TabLayout() {
 
   useEffect(() => {
     let cancelled = false;
-    // Reset the render gate for every auth transition. The tab tree must never
-    // render a prior Rider's Home screen while sign-out is redirecting.
-    setOnboardingChecked(false);
+    // Recheck transitions, not object replacements from same-session photo or
+    // complete-profile updates: those must not unmount the editor and its drafts.
+    setCheckedSession(null);
     if (loading || signingOut) return () => { cancelled = true; };
 
     void (async () => {
@@ -72,16 +83,17 @@ export default function TabLayout() {
       }
       if (!user) {
         router.replace('/login' as any);
-      } else if (!riderProfileIsComplete(riderProfile)) {
+        return;
+      } else if (!profileEligible) {
         // Never allow phone or Google sign-in to bypass the required account
         // identity fields. The completion screen persists these server-side.
         router.replace('/complete-profile' as any);
         return;
       }
-      setOnboardingChecked(true);
+      setCheckedSession({ user, profileId });
     })();
     return () => { cancelled = true; };
-  }, [user?.uid, riderProfile, loading, signingOut]);
+  }, [user, profileId, profileEligible, loading, signingOut]);
 
   // AuthProvider renders this lightweight shell before it revokes Firebase
   // authentication. It unmounts the tabs and native Home map once, instead of
@@ -103,6 +115,7 @@ export default function TabLayout() {
     );
   }
 
+  if (!profileEligible) return null;
   if (!user || !onboardingChecked || !riderProfileIsComplete(riderProfile)) return null;
   const bottomPadding = Math.max(insets.bottom, 12);
   const tabBarHeight = 70 + bottomPadding;

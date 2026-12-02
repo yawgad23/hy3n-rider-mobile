@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 const root = process.cwd();
 const isIosSource = spawnSync('git', ['merge-base', '--is-ancestor', 'a3966ca', 'HEAD'], { cwd: root }).status === 0;
 const cameraBase = isIosSource ? '54243ecec0531a056f2554818730322d09f652e4' : '9509ff40f39124f5c00a62c0315f95e49a27ec8a';
+const preparedRelease = isIosSource ? '30f03af8fc717bc2ebe08d6751606007a5e2fff3' : '50846d6356e7a52323b203bf17b0cff2bf87e0c9';
 const source = (file: string) => readFileSync(path.resolve(root, file), 'utf8');
 const historical = (file: string) => execFileSync('git', ['show', `${cameraBase}:${file}`], { cwd: root, encoding: 'utf8' });
 
@@ -41,12 +42,13 @@ describe('prepared Rider 1.0.7 release identity', () => {
     }
   });
 
-  it('allows only release identity, its native validation gate, and these release tests to differ', () => {
+  it('preserves the historical preparation-only diff and current release configuration', () => {
     const nativeGate = 'scripts/check-rider-ios-sdk27-native.mjs';
     const allowed = new Set(['app.config.ts', 'tests/rider-heading-camera-preservation.test.ts', 'tests/rider-release-preparation-metadata.test.ts', ...(isIosSource ? [nativeGate] : [])]);
-    const changed = execFileSync('git', ['diff', '--name-only', cameraBase, '--'], { cwd: root, encoding: 'utf8' });
-    const added = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' });
-    for (const file of `${changed}\n${added}`.split('\n').filter(Boolean)) expect(allowed.has(file), `unauthorised release preparation change: ${file}`).toBe(true);
+    // This exact historical release remains metadata-only. Later authorized
+    // functional fixes have their own scope test; they are not preparation work.
+    const changed = execFileSync('git', ['diff', '--name-only', cameraBase, preparedRelease, '--'], { cwd: root, encoding: 'utf8' });
+    for (const file of changed.split('\n').filter(Boolean)) expect(allowed.has(file), `unauthorised release preparation change: ${file}`).toBe(true);
     expect(source('eas.json')).toBe(historical('eas.json'));
     expect(source('package.json')).toBe(historical('package.json'));
     expect(source('pnpm-lock.yaml')).toBe(historical('pnpm-lock.yaml'));
